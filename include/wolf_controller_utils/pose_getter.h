@@ -1,14 +1,8 @@
 #ifndef WOLF_CONTROLLER_UTILS_POSE_GETTER_H
 #define WOLF_CONTROLLER_UTILS_POSE_GETTER_H
 
-#ifdef ROS
-  #include <ros/ros.h>
-  #include <geometry_msgs/Pose.h>
-#endif
-#ifdef ROS2
   #include <rclcpp/rclcpp.hpp>
   #include <geometry_msgs/msg/pose.hpp>
-#endif
 
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
@@ -34,12 +28,7 @@ public:
 
   PoseGetter();
 
-#ifdef ROS
-  geometry_msgs::Pose getPose(const std::string& base_link, const std::string& distal_link);
-#endif
-#ifdef ROS2
   geometry_msgs::msg::Pose getPose(const std::string& base_link, const std::string& distal_link);
-#endif
 
   Eigen::Affine3d getAffine3d(const std::string& base_link, const std::string& distal_link);
 

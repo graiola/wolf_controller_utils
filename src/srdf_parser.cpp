@@ -13,28 +13,6 @@ SRDFParser::SRDFParser(const std::string& description_param_name)
 
 }
 
-#ifdef ROS
-#include <ros/ros.h>
-void SRDFParser::parseSRDF(const std::string& robot_namespace)
-{
-  ros::NodeHandle nh(robot_namespace);
-
-  std::string urdf, srdf;
-
-  if(!nh.getParam(description_param_name_,urdf))
-  {
-    PRINT_WARN_NAMED(CLASS_NAME,"robot_description not available in the ROS parameter server");
-  }
-
-  if(!nh.getParam(description_param_name_+"_semantic",srdf))
-  {
-    PRINT_WARN_NAMED(CLASS_NAME,"robot_description_semantic not available in the ROS parameter server");
-  }
-
-  parseSRDF(urdf,srdf);
-}
-
-#elif defined(ROS2)
 #include <rclcpp/rclcpp.hpp>
 void SRDFParser::parseSRDF(const std::string& robot_namespace)
 {
@@ -54,7 +32,6 @@ void SRDFParser::parseSRDF(const std::string& robot_namespace)
 
   parseSRDF(urdf, srdf);
 }
-#endif
 
 void SRDFParser::parseSRDF(const std::string& urdf, const std::string& srdf)
 {

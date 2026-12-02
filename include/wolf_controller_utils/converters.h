@@ -9,21 +9,6 @@
 #include <Eigen/Core>
 #include <Eigen/Dense>
 
-#ifdef ROS
-    #include <geometry_msgs/Pose.h>
-    #include <geometry_msgs/Twist.h>
-    #include <geometry_msgs/PoseStamped.h>
-    #include <geometry_msgs/TransformStamped.h>
-    #include <nav_msgs/Odometry.h>
-    #include <ros/time.h>
-    typedef geometry_msgs::Pose PoseRosMsg;
-    typedef geometry_msgs::Twist TwistRosMsg;
-    typedef geometry_msgs::PoseStamped PoseStampedRosMsg;
-    typedef geometry_msgs::TransformStamped TransformStampedRosMsg;
-    typedef geometry_msgs::Vector3 Vector3RosMsg;
-    typedef nav_msgs::Odometry OdometryRosMsg;
-    typedef ros::Time TimeRos;
-#elif defined(ROS2)
     #include <geometry_msgs/msg/pose.hpp>
     #include <geometry_msgs/msg/twist.hpp>
     #include <geometry_msgs/msg/pose_stamped.hpp>
@@ -37,7 +22,6 @@
     typedef geometry_msgs::msg::Vector3 Vector3RosMsg;
     typedef nav_msgs::msg::Odometry OdometryRosMsg;
     typedef rclcpp::Time TimeRos;
-#endif
 
 #include <wolf_controller_utils/common.h>
 
@@ -54,16 +38,10 @@ inline Eigen::Affine3d odometryToAffine3d(const OdometryRosMsg &odom) {
 inline OdometryRosMsg affine3dToOdometry(const Eigen::Affine3d& affine,
                                          const std::string& frame_id,
                                          const std::string& child_frame_id
-#ifdef ROS2
                                          , const rclcpp::Clock::SharedPtr& clock  // Pass clock for ROS2
-#endif
 ) {
     OdometryRosMsg odometry_msg;
-#ifdef ROS
-    odometry_msg.header.stamp = TimeRos::now();  // Use TimeRos::now() in ROS1
-#elif defined(ROS2)
     odometry_msg.header.stamp = clock->now();  // Use clock->now() in ROS2
-#endif
     odometry_msg.header.frame_id = frame_id;
     odometry_msg.child_frame_id = child_frame_id;
     odometry_msg.pose.pose.position.x = affine.translation().x();
@@ -82,16 +60,10 @@ inline TransformStampedRosMsg affine3dToTransformStamped(const Eigen::Affine3d& 
                                                          const std::string& parent_frame,
                                                          const std::string& child_frame,
                                                          const TimeRos& stamp
-#ifdef ROS2
                                                          , const rclcpp::Clock::SharedPtr& clock  // For ROS2, pass the clock if needed
-#endif
 ) {
     TransformStampedRosMsg transform_stamped;
-#ifdef ROS
-    transform_stamped.header.stamp = stamp;  // Use stamp directly in ROS1
-#elif defined(ROS2)
     transform_stamped.header.stamp = clock->now();  // Use clock->now() for ROS2 if needed
-#endif
     transform_stamped.header.frame_id = parent_frame;
     transform_stamped.child_frame_id = child_frame;
     transform_stamped.transform.translation.x = affine.translation().x();
@@ -203,19 +175,6 @@ inline void vector3dToVector3(const Eigen::Vector3d& vector3d, Vector3RosMsg& ve
     vector3.z = vector3d.z();
 }
 
-#ifdef ROS
-inline void covarianceToEigen(const boost::array<double, 36>& in, Eigen::Matrix<double, 6, 6>& out) {
-    for(unsigned int i = 0; i < 6; i++)
-        for(unsigned int j = 0; j < 6; j++)
-            out(i, j) = in[i * 6 + j];
-}
-
-inline void eigenToCovariance(const Eigen::Matrix<double, 6, 6>& in, boost::array<double, 36>& out) {
-    for(unsigned int i = 0; i < 6; i++)
-        for(unsigned int j = 0; j < 6; j++)
-            out[i * 6 + j] = in(i, j);
-}
-#elif defined(ROS2)
 inline void covarianceToEigen(const std::array<double, 36>& in, Eigen::Matrix<double, 6, 6>& out) {
     for(unsigned int i = 0; i < 6; i++)
         for(unsigned int j = 0; j < 6; j++)
@@ -227,7 +186,6 @@ inline void eigenToCovariance(const Eigen::Matrix<double, 6, 6>& in, std::array<
         for(unsigned int j = 0; j < 6; j++)
             out[i * 6 + j] = in(i, j);
 }
-#endif
 
 }; // namespace wolf_controller_utils
 

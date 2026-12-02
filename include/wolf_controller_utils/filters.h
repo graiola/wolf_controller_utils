@@ -6,6 +6,7 @@
 #ifndef WOLF_CONTROLLER_UTILS_FILTERS_H
 #define WOLF_CONTROLLER_UTILS_FILTERS_H
 
+#include <cassert>
 #include <iostream>
 #include <cmath>
 #include <vector>
