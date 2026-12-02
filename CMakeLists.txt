@@ -26,6 +26,9 @@ endforeach()
 
 if(BUILD_TESTING)
   enable_testing()
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME replace_yaml_placeholders_test
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_replace_yaml_placeholders.py)
   find_package(Threads REQUIRED)
   add_executable(command_arbitration_test tests/command_arbitration_test.cpp)
   target_include_directories(command_arbitration_test PRIVATE include)

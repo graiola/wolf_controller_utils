@@ -3,6 +3,7 @@
 import yaml
 import sys
 import re
+from pathlib import Path
 
 
 def normalize_slashes(value):
@@ -57,7 +58,11 @@ def main():
 
     new = replace_placeholders(data, repl)
 
-    with open(outfile, "w") as f:
+    # Bringup writes a separate resolved file on a clean installation, including
+    # nested robot namespaces. Never require users to pre-create its directory.
+    output = Path(outfile)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w") as f:
         yaml.safe_dump(new, f, sort_keys=False)
 
 if __name__ == "__main__":
