@@ -20,7 +20,19 @@ colcon test --packages-select wolf_controller_utils
 ```
 
 The ROS 2 parameter helpers support a scoped local controller node so task
-construction can read parameters without asking the same blocked executor for a
-remote response. ROS 1 helpers/build exports and unused logger/GUI dependencies
-are removed. See [wolf-setup](https://github.com/graiola/wolf-setup) for the
-coordinated source workspace.
+construction can read parameters before its executor starts. Ownership requires
+an exact match to the normalized controller name (`/<robot>/wolf_controller`, or
+`/wolf_controller` for an empty robot namespace). Similar namespace prefixes and
+the global controller cannot supply another robot's parameters.
+
+For a known local owner, missing, unset, wrong-type or nonfinite double values
+return the caller's default immediately; missing, unset or wrong-type strings do
+the same. An absent, expired or mismatched local owner retains native remote
+parameter lookup. The lower-level bool getter still reports whether a typed
+local value was read, leaving its output unchanged on failure. Registered native
+tests cover construction without an executor, exact namespace ownership, and
+real ROS parameter service responses, including an expired local owner.
+
+ROS 1 helpers/build exports and unused logger/GUI dependencies are removed. See
+[wolf-setup](https://github.com/graiola/wolf-setup) for the coordinated source
+workspace.

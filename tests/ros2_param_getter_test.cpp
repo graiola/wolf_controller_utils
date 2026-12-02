@@ -1,79 +1,193 @@
-#include <iostream>
-#include <string>
-#include <memory>
+#include <atomic>
 #include <chrono>
-#include <cassert>
-#include "rclcpp/rclcpp.hpp"
-#include "wolf_controller_utils/ros2_param_getter.h"  // Include the header with the function to be tested.
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
 
-using namespace wolf_controller_utils;
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp_lifecycle/lifecycle_node.hpp>
+#include <wolf_controller_utils/ros2_param_getter.h>
 
-// A helper function to simulate a "mock" remote node for testing purposes.
-// In real-world scenarios, you'd interact with a remote node or mock it.
-std::shared_ptr<rclcpp::Node> create_mock_node() {
-  return std::make_shared<rclcpp::Node>("getter");
+namespace
+{
+using namespace std::chrono_literals;
+namespace params = wolf_controller_utils;
+constexpr const char * kRobot = "parameter_getter_robot";
+
+void require(bool condition, const std::string &message)
+{
+  if (!condition)
+    throw std::runtime_error(message);
 }
 
-// Test for getting parameters of different types
-void test_get_parameter_from_remote_node() {
-  auto node = create_mock_node();
-
-  // Assuming we have a mock parameter server that responds with test values
-
-  // Test for a string parameter
-  std::string param_path = "server/string_param";
-  std::string expected_string_value = "test_string";
-  std::string string_result = get_parameter_from_remote_node(node, param_path, std::string("default_value"), rcl_interfaces::msg::ParameterType::PARAMETER_STRING);
-  if(string_result != expected_string_value)
+// A real ROS parameter server with its own executor. The getter must discover
+// and call the native service; no external fixture or mocked response is used.
+class RemoteController
+{
+public:
+  RemoteController()
+    : node_(std::make_shared<rclcpp::Node>("wolf_controller", "/" + std::string(kRobot)))
   {
-    std::cout << "Failed to get the correct string parameter!" << std::endl;
-    std::cout << "Got: " << string_result << " Expected: " << expected_string_value << std::endl;
+    node_->declare_parameter<double>("gain", 42.0);
+    node_->declare_parameter<std::string>("label", "remote");
+    node_->declare_parameter<int64_t>("count", 7);
+    node_->declare_parameter<bool>("enabled", true);
+    executor_.add_node(node_);
+    thread_ = std::thread([this]() {
+      while (running_.load(std::memory_order_acquire))
+        executor_.spin_once(10ms);
+    });
   }
 
-  // Test for an integer parameter
-  param_path = "server/int_param";
-  int64_t expected_int_value = 42;
-  int64_t int_result = get_parameter_from_remote_node(node, param_path, int64_t(0), rcl_interfaces::msg::ParameterType::PARAMETER_INTEGER);
-  if(int_result != expected_int_value)
+  ~RemoteController()
   {
-    std::cout << "Failed to get the correct integer parameter!" << std::endl;
-    std::cout << "Got: " << int_result << " Expected: " << expected_int_value << std::endl;
+    running_.store(false, std::memory_order_release);
+    executor_.cancel();
+    if (thread_.joinable())
+      thread_.join();
   }
 
-  // Test for a boolean parameter
-  param_path = "server/bool_param";
-  bool expected_bool_value = true;
-  bool bool_result = get_parameter_from_remote_node(node, param_path, false, rcl_interfaces::msg::ParameterType::PARAMETER_BOOL);
-  if(bool_result != expected_bool_value)
-  {
-    std::cout << "Failed to get the correct boolean parameter!" << std::endl;
-    std::cout << "Got: " << bool_result << " Expected: " << expected_bool_value << std::endl;
-  }
+private:
+  std::shared_ptr<rclcpp::Node> node_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
+  std::atomic<bool> running_{true};
+  std::thread thread_;
+};
 
-  // Test for a double parameter
-  param_path = "server/double_param";
-  double expected_double_value = 42.42;
-  double double_result = get_parameter_from_remote_node(node, param_path, 0.0, rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE);
-  if(double_result != expected_double_value)
-  {
-    std::cout << "Failed to get the correct double parameter!" << std::endl;
-    std::cout << "Got: " << double_result << " Expected: " << expected_double_value << std::endl;
-  }
-
-  std::cout << "All tests finished!" << std::endl;
+void requireRemoteControllerValues()
+{
+  const double gain = params::get_double_parameter_from_remote_controller_node(kRobot, "gain", -1.0, 3s);
+  const auto label = params::get_string_parameter_from_remote_controller_node(kRobot, "label", "missing", 3s);
+  std::cout << "REMOTE gain=" << gain << " label=" << label << '\n';
+  require(gain == 42.0 && label == "remote", "Lookup did not use the requested remote controller owner");
 }
 
-int main(int argc, char **argv) {
+void testLocalDefaults()
+{
+  auto node = std::make_shared<rclcpp_lifecycle::LifecycleNode>("wolf_controller", "/" + std::string(kRobot));
+  node->declare_parameter<double>("gain", 150.0);
+  node->declare_parameter<std::string>("label", "vision60");
+  node->declare_parameter<double>("nonfinite", std::numeric_limits<double>::quiet_NaN());
+  rcl_interfaces::msg::ParameterDescriptor descriptor;
+  descriptor.dynamic_typing = true;
+  node->declare_parameter("unset", rclcpp::ParameterValue(), descriptor);
+  params::ScopedLocalControllerParamNode scope(node);
+
+  // Deliberately do not spin the local node. These are configuration reads made
+  // during construction, before its executor can answer a service request.
+  const auto start = std::chrono::steady_clock::now();
+  const std::string normalizedRobot = "/" + std::string(kRobot) + "/";
+  require(params::get_double_parameter_from_remote_controller_node(normalizedRobot, "gain", -1.0) == 150.0,
+          "Present local double was not read");
+  require(params::get_string_parameter_from_remote_controller_node(normalizedRobot, "label", "missing") == "vision60",
+          "Present local string was not read");
+
+  for (const auto *name : {"missing", "unset", "nonfinite"})
+    require(params::get_double_parameter_from_remote_controller_node(kRobot, name, 12.5) == 12.5,
+            std::string("Local double default was not retained: ") + name);
+  for (const auto *name : {"missing", "unset"})
+    require(params::get_string_parameter_from_remote_controller_node(kRobot, name, "fallback") == "fallback",
+            std::string("Local string default was not retained: ") + name);
+
+  // Preserve the public low-level API: false means no typed value was read,
+  // rather than conflating local ownership with presence of a usable value.
+  double unchanged = 19.0;
+  require(!params::get_parameter_from_local_controller_node(kRobot, "missing", unchanged) && unchanged == 19.0,
+          "Missing local parameter changed the bool getter contract");
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  std::cout << "LOCAL_DEFAULTS elapsed_seconds=" << std::chrono::duration<double>(elapsed).count() << '\n';
+  require(elapsed < 500ms, "Known-local defaults blocked on a parameter service instead of returning immediately");
+}
+
+void testLocalTypeDefaults()
+{
+  auto node = std::make_shared<rclcpp_lifecycle::LifecycleNode>("wolf_controller", "/" + std::string(kRobot));
+  node->declare_parameter<std::string>("wrong_double", "text");
+  node->declare_parameter<int64_t>("wrong_string", 7);
+  params::ScopedLocalControllerParamNode scope(node);
+  const auto start = std::chrono::steady_clock::now();
+  require(params::get_double_parameter_from_remote_controller_node(kRobot, "wrong_double", 12.5) == 12.5,
+          "Wrong-type local double did not return the default");
+  require(params::get_string_parameter_from_remote_controller_node(kRobot, "wrong_string", "fallback") == "fallback",
+          "Wrong-type local string did not return the default");
+  double unchanged = 19.0;
+  require(!params::get_parameter_from_local_controller_node(kRobot, "wrong_double", unchanged) && unchanged == 19.0,
+          "Wrong-type local parameter changed the bool getter contract");
+  require(std::chrono::steady_clock::now() - start < 500ms, "Wrong-type local parameters triggered self-RPC");
+}
+
+void testMismatchedOwner(const std::string &localNamespace)
+{
+  RemoteController remote;
+  auto local = std::make_shared<rclcpp_lifecycle::LifecycleNode>("wolf_controller", localNamespace);
+  local->declare_parameter<double>("gain", 17.0);
+  local->declare_parameter<std::string>("label", "local");
+  params::ScopedLocalControllerParamNode scope(local);
+  requireRemoteControllerValues();
+  double unchanged = 19.0;
+  require(!params::get_parameter_from_local_controller_node(kRobot, "gain", unchanged) && unchanged == 19.0,
+          "Lookalike namespace was incorrectly accepted as the local owner");
+}
+
+void testRemoteFallback()
+{
+  RemoteController remote;
+  requireRemoteControllerValues();
+  require(params::get_double_parameter_from_remote_controller_node(kRobot, "missing", 12.5, 3s) == 12.5,
+          "Missing remote double did not return the default");
+  require(params::get_string_parameter_from_remote_controller_node(kRobot, "missing", "fallback", 3s) == "fallback",
+          "Missing remote string did not return the default");
+
+  const std::string owner = params::controller_namespace(kRobot);
+  require(params::get_int_parameter_from_remote_node(owner + "/count", -1, 3s) == 7,
+          "Native remote integer getter regressed");
+  require(params::get_bool_parameter_from_remote_node(owner + "/enabled", false, 3s),
+          "Native remote boolean getter regressed");
+  require(params::get_double_parameter_from_remote_controller_node(kRobot, "label", 12.5, 3s) == 12.5,
+          "Wrong-type remote parameter did not return the default");
+
+  // An expired weak owner must not suppress a healthy remote lookup. Disable
+  // its services to avoid introducing a second server with the same ROS name.
+  rclcpp::NodeOptions options;
+  options.start_parameter_services(false);
+  auto expired = std::make_shared<rclcpp::Node>("wolf_controller", "/" + std::string(kRobot), options);
+  params::ScopedLocalControllerParamNode scope(expired);
+  expired.reset();
+  requireRemoteControllerValues();
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
   rclcpp::init(argc, argv);
-
-  try {
-    // Run the tests
-    test_get_parameter_from_remote_node();
-  } catch (const std::exception &e) {
-    std::cerr << "Error during tests: " << e.what() << std::endl;
-    return 1;  // Return non-zero on failure
+  int result = 0;
+  try
+  {
+    require(argc == 2, "Expected one case: local, local_types, owner_prefix, owner_global, or remote");
+    const std::string testCase = argv[1];
+    if (testCase == "local")
+      testLocalDefaults();
+    else if (testCase == "local_types")
+      testLocalTypeDefaults();
+    else if (testCase == "owner_prefix")
+      testMismatchedOwner("/" + std::string(kRobot) + "_extra");
+    else if (testCase == "owner_global")
+      testMismatchedOwner("/");
+    else if (testCase == "remote")
+      testRemoteFallback();
+    else
+      throw std::runtime_error("Unknown test case: " + testCase);
+    std::cout << "PASS " << testCase << '\n';
   }
-
+  catch (const std::exception &error)
+  {
+    std::cerr << "FAIL: " << error.what() << '\n';
+    result = 1;
+  }
   rclcpp::shutdown();
-  return 0;  // Return zero on success
+  return result;
 }

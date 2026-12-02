@@ -5,10 +5,10 @@
 #include <rclcpp/rclcpp.hpp>
 #include <memory>
 #include <chrono>
-#include <iostream>
 #include <cmath>
 #include <limits>
-#include <algorithm>
+#include <string>
+#include <type_traits>
 #include <vector>
 #include <wolf_controller_utils/namespace_utils.h>
 
@@ -240,45 +240,28 @@ inline std::vector<std::string> build_remote_node_candidates(
     return nodes;
 }
 
+namespace detail
+{
+// Ownership is independent of parameter presence. A known local owner must
+// never need its executor to answer an RPC for an optional missing parameter.
+inline std::shared_ptr<rclcpp::node_interfaces::NodeParametersInterface>
+local_controller_parameter_owner(const std::string &robot_name)
+{
+    const auto &storage = local_controller_param_node_storage();
+    if (storage.fully_qualified_name != controller_namespace(robot_name))
+        return nullptr;
+    return storage.parameters.lock();
+}
+
 template <typename T>
-bool get_parameter_from_local_controller_node(
-    const std::string &robot_name,
+bool read_local_parameter(
+    rclcpp::node_interfaces::NodeParametersInterface &parameters,
     const std::string &parameter_name,
     T &value)
 {
-    auto &storage = local_controller_param_node_storage();
-    auto parameters = storage.parameters.lock();
-    if (!parameters)
-    {
-        return false;
-    }
-
-    const auto node_candidates = build_remote_node_candidates(robot_name, "wolf_controller");
-    bool matches = (std::find(node_candidates.begin(), node_candidates.end(), storage.fully_qualified_name) != node_candidates.end());
-    if (!matches)
-    {
-        const std::string target_suffix = "/wolf_controller";
-        if (storage.fully_qualified_name == target_suffix ||
-            (storage.fully_qualified_name.size() >= target_suffix.size() &&
-             storage.fully_qualified_name.compare(storage.fully_qualified_name.size() - target_suffix.size(), target_suffix.size(), target_suffix) == 0 &&
-             (robot_name.empty() || storage.fully_qualified_name.find(normalize_namespace(robot_name)) != std::string::npos)))
-        {
-            matches = true;
-        }
-    }
-
-    if (!matches)
-    {
-        return false;
-    }
-
-    if (!parameters->has_parameter(parameter_name))
-    {
-        return false;
-    }
-
-    const auto parameter = parameters->get_parameter(parameter_name);
-    if (parameter.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET)
+    rclcpp::Parameter parameter;
+    if (!parameters.get_parameter(parameter_name, parameter) ||
+        parameter.get_type() == rclcpp::ParameterType::PARAMETER_NOT_SET)
     {
         return false;
     }
@@ -288,12 +271,23 @@ bool get_parameter_from_local_controller_node(
         value = parameter.get_value<T>();
         return true;
     }
-    catch (const rclcpp::ParameterTypeException &)
+    catch (const rclcpp::exceptions::InvalidParameterTypeException &)
     {
-        RCLCPP_ERROR(get_global_node()->get_logger(), "Parameter %s is not of expected type", parameter_name.c_str());
+        RCLCPP_ERROR(rclcpp::get_logger("ros2_param_getter"), "Parameter %s is not of expected type", parameter_name.c_str());
     }
 
     return false;
+}
+} // namespace detail
+
+template <typename T>
+bool get_parameter_from_local_controller_node(
+    const std::string &robot_name,
+    const std::string &parameter_name,
+    T &value)
+{
+    const auto owner = detail::local_controller_parameter_owner(robot_name);
+    return owner && detail::read_local_parameter(*owner, parameter_name, value);
 }
 
 inline double get_double_parameter_from_remote_nodes(
@@ -339,14 +333,11 @@ inline double get_double_parameter_from_remote_controller_node(
     double default_value = 0.0,
     std::chrono::seconds timeout = std::chrono::seconds(WAIT_SEC))
 {
-    double local_value = default_value;
-    if (get_parameter_from_local_controller_node(robot_name, parameter_name, local_value))
+    if (const auto owner = detail::local_controller_parameter_owner(robot_name))
     {
-        if (std::isfinite(local_value))
-        {
-            return local_value;
-        }
-        return default_value;
+        double local_value = default_value;
+        detail::read_local_parameter(*owner, parameter_name, local_value);
+        return std::isfinite(local_value) ? local_value : default_value;
     }
 
     return get_double_parameter_from_remote_nodes(
@@ -362,9 +353,10 @@ inline std::string get_string_parameter_from_remote_controller_node(
     const std::string &default_value = "",
     std::chrono::seconds timeout = std::chrono::seconds(WAIT_SEC))
 {
-    std::string local_value = default_value;
-    if (get_parameter_from_local_controller_node(robot_name, parameter_name, local_value))
+    if (const auto owner = detail::local_controller_parameter_owner(robot_name))
     {
+        std::string local_value = default_value;
+        detail::read_local_parameter(*owner, parameter_name, local_value);
         return local_value;
     }
 
