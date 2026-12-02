@@ -13,6 +13,9 @@ drains callbacks during owner destruction without adding a mutex to the control
 loop. Their regression test exercises stale-source replay, stop preemption,
 lifecycle reset, bounded queue overflow, FIFO concurrency and callback teardown.
 
+For source development or image maintenance, run these checks inside a prepared
+builder/development container:
+
 ```bash
 colcon build --packages-up-to wolf_controller_utils --cmake-args -DBUILD_TESTING=ON
 source install/setup.bash
@@ -43,5 +46,7 @@ cover typed substitutions, fresh/nested paths, concurrent reads during writing,
 failure preservation and private/shared file permissions.
 
 ROS 1 helpers/build exports and unused logger/GUI dependencies are removed. See
-[wolf-setup](https://github.com/graiola/wolf-setup) for the coordinated source
-workspace.
+[wolf-setup](https://github.com/graiola/wolf-setup) for the compiled Docker image
+containing the coordinated controller, planner and descriptions. The image
+entrypoint loads installed packages; deployment does not install a host WoLF
+workspace or compile packages at startup.
