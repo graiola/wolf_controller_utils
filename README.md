@@ -33,6 +33,15 @@ local value was read, leaving its output unchanged on failure. Registered native
 tests cover construction without an executor, exact namespace ownership, and
 real ROS parameter service responses, including an expired local owner.
 
+The installed `replace_yaml_placeholders.py` resolver creates fresh output
+directories and writes completed YAML through a temporary file in the same
+directory. Atomic replacement keeps the previous valid output available to
+simulator readers during resolution; a write or replacement failure leaves that
+output intact and removes the temporary file. Existing file permissions are
+preserved, and new files use normal `open`/umask permissions. Regression tests
+cover typed substitutions, fresh/nested paths, concurrent reads during writing,
+failure preservation and private/shared file permissions.
+
 ROS 1 helpers/build exports and unused logger/GUI dependencies are removed. See
 [wolf-setup](https://github.com/graiola/wolf-setup) for the coordinated source
 workspace.
