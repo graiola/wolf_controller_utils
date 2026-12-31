@@ -51,7 +51,7 @@ public:
 
   const std::vector<WayPoint>& getWayPoints() const;
 
-  // Reserved hook for future precomputation.
+  // No-op: trajectory segments are evaluated on demand.
   void compute();
 
   // Evaluate pose and optional linear velocity/acceleration at `time`.

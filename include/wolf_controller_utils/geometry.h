@@ -387,12 +387,9 @@ inline void yawToRotTranspose(const double& yaw, Eigen::Matrix3d& R)
 }
 
 /**
- * @brief rpyToEarWorld Function to compute the linear tranformation matrix between euler
- * rates (in ZYX convention) and omega vector, where omega is expressed in world
- * coordinates to get the component expressed in the world ortogonal frame.
- * Note: this function was previously called rpyToEarInv
- * @param rpy
- * @return EarWorld
+ * @brief Map roll, pitch and yaw rates (ZYX orientation convention) to angular velocity in world axes.
+ * @param rpy Roll, pitch and yaw angles in radians.
+ * @param Ear Output rate-to-angular-velocity matrix.
 */
 inline void rpyToEarWorld(const Eigen::Vector3d& rpy, Eigen::Matrix3d& Ear){
 
@@ -411,12 +408,9 @@ inline void rpyToEarWorld(const Eigen::Vector3d& rpy, Eigen::Matrix3d& Ear){
 }
 
 /**
- * @brief rpyToEarBase Function to compute the linear tranformation matrix between
- * euler rates (in ZYX convention) and omega vector where omega is expressed
- * in base coordinates (EarBase = base_R_world * EarWorld)
- * Note: this function was previously called rpyToEar
- * @param rpy
- * @return EarBase
+ * @brief Map roll, pitch and yaw rates (ZYX orientation convention) to angular velocity in base axes.
+ * @param rpy Roll, pitch and yaw angles in radians.
+ * @param Ear Output matrix (base_R_world * EarWorld).
  */
 inline void rpyToEarBase(const Eigen::Vector3d & rpy, Eigen::Matrix3d& Ear){
 
