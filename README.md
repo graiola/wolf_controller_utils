@@ -20,6 +20,7 @@ builder/development container:
 colcon build --packages-up-to wolf_controller_utils --cmake-args -DBUILD_TESTING=ON
 source install/setup.bash
 colcon test --packages-select wolf_controller_utils
+colcon test-result --verbose
 ```
 
 The ROS 2 parameter helpers support a scoped local controller node so task
@@ -45,7 +46,7 @@ preserved, and new files use normal `open`/umask permissions. Regression tests
 cover typed substitutions, fresh/nested paths, concurrent reads during writing,
 failure preservation and private/shared file permissions.
 
-ROS 1 helpers/build exports and unused logger/GUI dependencies are removed. See
+See
 [wolf-setup](https://github.com/graiola/wolf-setup) for the compiled Docker image
 containing the coordinated controller, planner and descriptions. The image
 entrypoint loads installed packages; deployment does not install a host WoLF
