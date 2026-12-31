@@ -10,7 +10,10 @@
 
 namespace wolf_controller_utils {
 
-/** Fixed-capacity callback-to-control queue. The control thread never waits. */
+/** Fixed-capacity FIFO from callbacks to the control thread.
+ * push() rejects a full queue; tryPop() returns false if the queue is empty or the lock is busy.
+ * clear() and push() may block and belong outside the real-time update path.
+ */
 template<class Command, std::size_t Capacity = 32>
 class BoundedCommandQueue {
   static_assert(Capacity > 0);
